@@ -7,7 +7,7 @@
   <script src="/socket.io/socket.io.js"></script>
   <style>
     body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f0f2f5; margin: 0; padding: 20px; display: flex; justify-content: center; align-items: center; min-height: 90vh; }
-    .card { background: white; width: 420px; padding: 25px; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
+    .card { background: white; width: 440px; padding: 25px; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,0.12); }
     h2 { text-align: center; color: #222; margin-top: 0; margin-bottom: 4px; }
     .subtitle { text-align: center; color: #666; font-size: 12px; margin-bottom: 16px; }
     .tabs { display: flex; margin-bottom: 15px; border-bottom: 2px solid #eee; }
@@ -18,7 +18,21 @@
     button:hover { background: #0056b3; }
     .btn-logout { background: #dc3545; padding: 6px 12px; width: auto; font-size: 12px; float: right; margin: 0; }
     .btn-logout:hover { background: #a71d2a; }
-    #chat-box { height: 260px; border: 1px solid #e0e0e0; background: #fafafa; border-radius: 8px; overflow-y: auto; padding: 12px; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
+    .call-actions { display: flex; gap: 8px; margin: 6px 0; }
+    .btn-voice { background: #28a745; margin: 0; padding: 10px; font-size: 13px; }
+    .btn-voice:hover { background: #218838; }
+    .btn-video { background: #17a2b8; margin: 0; padding: 10px; font-size: 13px; }
+    .btn-video:hover { background: #138496; }
+    #call-panel { display: none; background: #1a1a1a; color: white; padding: 12px; border-radius: 8px; margin: 10px 0; text-align: center; }
+    .video-grid { display: flex; gap: 8px; justify-content: center; margin-bottom: 10px; }
+    video { width: 48%; height: 140px; background: #000; border-radius: 6px; object-fit: cover; }
+    .call-controls { display: flex; gap: 6px; justify-content: center; }
+    .call-controls button { padding: 8px; font-size: 12px; margin: 0; }
+    .btn-end { background: #dc3545; }
+    .btn-end:hover { background: #a71d2a; }
+    #incoming-call-box { display: none; background: #fff3cd; border: 1px solid #ffeeba; padding: 12px; border-radius: 8px; margin: 10px 0; text-align: center; }
+    .incoming-btns { display: flex; gap: 8px; margin-top: 8px; }
+    #chat-box { height: 220px; border: 1px solid #e0e0e0; background: #fafafa; border-radius: 8px; overflow-y: auto; padding: 12px; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
     .msg { padding: 9px 13px; border-radius: 15px; max-width: 80%; word-break: break-word; font-size: 14px; line-height: 1.4; }
     .sent { background: #dcf8c6; align-self: flex-end; margin-left: auto; border-bottom-right-radius: 4px; }
     .received { background: #ffffff; border: 1px solid #e0e0e0; align-self: flex-start; border-bottom-left-radius: 4px; }
@@ -31,7 +45,7 @@
 
   <div class="card">
     <h2>🔒 CipherChat</h2>
-    <div class="subtitle">Private End-to-End Encrypted Messaging</div>
+    <div class="subtitle">Private End-to-End Encrypted Messaging & Calls</div>
 
     <!-- AUTHENTICATION PANEL -->
     <div id="auth-panel">
@@ -40,14 +54,12 @@
         <div id="tab-register" class="tab" onclick="switchTab('register')">Register</div>
       </div>
 
-      <!-- LOGIN FORM -->
       <div id="login-form">
         <input type="text" id="login-username" placeholder="Username">
         <input type="password" id="login-password" placeholder="Password">
         <button id="login-btn" onclick="handleLogin()">Sign In & Generate Keys</button>
       </div>
 
-      <!-- REGISTER FORM -->
       <div id="register-form" style="display: none;">
         <input type="text" id="reg-username" placeholder="Choose a Username">
         <input type="password" id="reg-password" placeholder="Create a Password">
@@ -57,9 +69,9 @@
       <div id="auth-feedback"></div>
     </div>
 
-    <!-- CHAT PANEL -->
+    <!-- CHAT & CALL PANEL -->
     <div id="chat-panel" style="display: none;">
-      <div class="status">🔒 End-to-End Encrypted (RSA-OAEP + AES-256-GCM)</div>
+      <div class="status">🔒 E2EE Chat (RSA-OAEP + AES-256) & WebRTC Calls</div>
       <div style="margin-bottom: 10px; overflow: hidden;">
         <span>Logged in as: <b id="user-display"></b> <span style="color: green; font-size: 12px;">● Online</span></span>
         <button class="btn-logout" onclick="location.reload()">Logout</button>
@@ -69,6 +81,35 @@
       <select id="contact-select">
         <option value="">Waiting for contacts...</option>
       </select>
+
+      <!-- VOICE & VIDEO CALL BUTTONS -->
+      <div class="call-actions">
+        <button class="btn-voice" onclick="startCall('voice')">📞 Voice Call</button>
+        <button class="btn-video" onclick="startCall('video')">📹 Video Call</button>
+      </div>
+
+      <!-- INCOMING CALL NOTIFICATION -->
+      <div id="incoming-call-box">
+        <div id="incoming-call-text" style="font-weight: bold; font-size: 14px; color: #856404;"></div>
+        <div class="incoming-btns">
+          <button class="btn-voice" onclick="acceptIncomingCall()">Accept</button>
+          <button class="btn-end" onclick="rejectIncomingCall()">Decline</button>
+        </div>
+      </div>
+
+      <!-- ACTIVE CALL SCREEN -->
+      <div id="call-panel">
+        <div id="call-status-text" style="font-size: 13px; margin-bottom: 8px; color: #4caf50;">Connected</div>
+        <div class="video-grid" id="video-grid">
+          <video id="local-video" autoplay muted playsinline></video>
+          <video id="remote-video" autoplay playsinline></video>
+        </div>
+        <div class="call-controls">
+          <button id="mute-btn" onclick="toggleMute()">🎤 Mute</button>
+          <button id="cam-btn" onclick="toggleCamera()">📷 Cam Off</button>
+          <button class="btn-end" onclick="endCall(true)">End Call</button>
+        </div>
+      </div>
 
       <div id="chat-box"></div>
 
@@ -82,6 +123,21 @@
     let myUsername = '';
     let myKeyPair = null;
     let publicKeysMap = {};
+
+    // WebRTC Variables
+    let peerConnection = null;
+    let localStream = null;
+    let activeCallUser = null;
+    let incomingCallData = null;
+    let isMuted = false;
+    let isCamOff = false;
+
+    const rtcConfig = {
+      iceServers: [
+        { urls: 'stun:stun.l.google.com:19302' },
+        { urls: 'stun:stun1.l.google.com:19302' }
+      ]
+    };
 
     // Switch between Login and Register tabs
     function switchTab(mode) {
@@ -161,11 +217,9 @@
         btn.innerText = 'Generating RSA Keys...';
         myUsername = data.username;
 
-        // Generate RSA-OAEP Key Pair
         myKeyPair = await generateKeyPair();
         const exportedPubKey = await exportPublicKey(myKeyPair.publicKey);
 
-        // Register active session & public key on Socket.IO
         socket.emit('register_user', { username: myUsername, publicKey: exportedPubKey });
 
         document.getElementById('auth-panel').style.display = 'none';
@@ -177,7 +231,181 @@
       }
     }
 
-    // Buffer Utilities
+    // ==================== WEBRTC VOICE & VIDEO CALLS ====================
+
+    function createPeerConnection(targetUser) {
+      const pc = new RTCPeerConnection(rtcConfig);
+
+      pc.onicecandidate = (event) => {
+        if (event.candidate) {
+          socket.emit('ice_candidate', { to: targetUser, candidate: event.candidate });
+        }
+      };
+
+      pc.ontrack = (event) => {
+        const remoteVideo = document.getElementById('remote-video');
+        if (remoteVideo.srcObject !== event.streams[0]) {
+          remoteVideo.srcObject = event.streams[0];
+        }
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
+          endCall(false);
+        }
+      };
+
+      return pc;
+    }
+
+    async function startCall(callType) {
+      const recipient = document.getElementById('contact-select').value;
+      if (!recipient) return alert('Please select an online recipient to call.');
+
+      try {
+        const constraints = { audio: true, video: callType === 'video' };
+        localStream = await navigator.mediaDevices.getUserMedia(constraints);
+
+        activeCallUser = recipient;
+        setupCallUI(callType, `Calling ${recipient}...`);
+
+        peerConnection = createPeerConnection(recipient);
+        localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+
+        const offer = await peerConnection.createOffer();
+        await peerConnection.setLocalDescription(offer);
+
+        socket.emit('call_user', {
+          to: recipient,
+          from: myUsername,
+          offer: offer,
+          callType: callType
+        });
+      } catch (err) {
+        alert('Camera/Microphone access denied or unavailable.');
+        console.error(err);
+      }
+    }
+
+    socket.on('incoming_call', ({ from, offer, callType }) => {
+      if (activeCallUser) return; // Busy
+      incomingCallData = { from, offer, callType };
+      document.getElementById('incoming-call-text').innerText = `Incoming ${callType === 'video' ? '📹 Video' : '📞 Voice'} Call from ${from}`;
+      document.getElementById('incoming-call-box').style.display = 'block';
+    });
+
+    async function acceptIncomingCall() {
+      if (!incomingCallData) return;
+      const { from, offer, callType } = incomingCallData;
+      document.getElementById('incoming-call-box').style.display = 'none';
+
+      try {
+        const constraints = { audio: true, video: callType === 'video' };
+        localStream = await navigator.mediaDevices.getUserMedia(constraints);
+
+        activeCallUser = from;
+        setupCallUI(callType, `In ${callType} call with ${from}`);
+
+        peerConnection = createPeerConnection(from);
+        localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
+
+        await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+        const answer = await peerConnection.createAnswer();
+        await peerConnection.setLocalDescription(answer);
+
+        socket.emit('answer_call', { to: from, answer: answer });
+        incomingCallData = null;
+      } catch (err) {
+        alert('Could not access camera/microphone.');
+        endCall(true);
+      }
+    }
+
+    function rejectIncomingCall() {
+      if (incomingCallData) {
+        socket.emit('end_call', { to: incomingCallData.from });
+        incomingCallData = null;
+      }
+      document.getElementById('incoming-call-box').style.display = 'none';
+    }
+
+    socket.on('call_accepted', async ({ answer }) => {
+      if (peerConnection) {
+        await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
+        document.getElementById('call-status-text').innerText = `Connected with ${activeCallUser}`;
+      }
+    });
+
+    socket.on('ice_candidate', async ({ candidate }) => {
+      if (peerConnection && candidate) {
+        try {
+          await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+        } catch (err) {
+          console.error('Error adding ICE candidate:', err);
+        }
+      }
+    });
+
+    socket.on('call_ended', () => {
+      endCall(false);
+    });
+
+    function setupCallUI(callType, statusText) {
+      document.getElementById('call-panel').style.display = 'block';
+      document.getElementById('call-status-text').innerText = statusText;
+      document.getElementById('local-video').srcObject = localStream;
+
+      const videoGrid = document.getElementById('video-grid');
+      const camBtn = document.getElementById('cam-btn');
+      if (callType === 'voice') {
+        videoGrid.style.display = 'none';
+        camBtn.style.display = 'none';
+      } else {
+        videoGrid.style.display = 'flex';
+        camBtn.style.display = 'inline-block';
+      }
+    }
+
+    function toggleMute() {
+      if (!localStream) return;
+      isMuted = !isMuted;
+      localStream.getAudioTracks().forEach(track => track.enabled = !isMuted);
+      document.getElementById('mute-btn').innerText = isMuted ? '🔇 Unmute' : '🎤 Mute';
+    }
+
+    function toggleCamera() {
+      if (!localStream) return;
+      isCamOff = !isCamOff;
+      localStream.getVideoTracks().forEach(track => track.enabled = !isCamOff);
+      document.getElementById('cam-btn').innerText = isCamOff ? '📷 Cam On' : '📷 Cam Off';
+    }
+
+    function endCall(notifyPeer) {
+      if (notifyPeer && activeCallUser) {
+        socket.emit('end_call', { to: activeCallUser });
+      }
+      if (peerConnection) {
+        peerConnection.close();
+        peerConnection = null;
+      }
+      if (localStream) {
+        localStream.getTracks().forEach(track => track.stop());
+        localStream = null;
+      }
+      document.getElementById('local-video').srcObject = null;
+      document.getElementById('remote-video').srcObject = null;
+      document.getElementById('call-panel').style.display = 'none';
+      document.getElementById('incoming-call-box').style.display = 'none';
+      activeCallUser = null;
+      incomingCallData = null;
+      isMuted = false;
+      isCamOff = false;
+      document.getElementById('mute-btn').innerText = '🎤 Mute';
+      document.getElementById('cam-btn').innerText = '📷 Cam Off';
+    }
+
+    // ==================== E2EE CRYPTOGRAPHY & CHAT ====================
+
     function bufferToBase64(buf) {
       return btoa(String.fromCharCode(...new Uint8Array(buf)));
     }
@@ -191,7 +419,6 @@
       return bytes.buffer;
     }
 
-    // Generate RSA-OAEP Key Pair
     async function generateKeyPair() {
       return await window.crypto.subtle.generateKey(
         {
@@ -205,13 +432,11 @@
       );
     }
 
-    // Export SPKI Public Key
     async function exportPublicKey(key) {
       const exported = await window.crypto.subtle.exportKey("spki", key);
       return bufferToBase64(exported);
     }
 
-    // Import Recipient Public Key
     async function importPublicKey(pemBase64) {
       const buffer = base64ToBuffer(pemBase64);
       return await window.crypto.subtle.importKey(
@@ -223,7 +448,6 @@
       );
     }
 
-    // Update Active Contact List
     socket.on('update_user_list', async (usersData) => {
       const select = document.getElementById('contact-select');
       const currentSelection = select.value;
@@ -256,7 +480,6 @@
       }
     });
 
-    // Encrypt and Send Message (AES-256-GCM + RSA-OAEP)
     async function sendMessage() {
       const recipient = document.getElementById('contact-select').value;
       const text = document.getElementById('message-input').value.trim();
@@ -300,7 +523,6 @@
       document.getElementById('message-input').value = '';
     }
 
-    // Receive and Decrypt Message
     socket.on('receive_encrypted_message', async (data) => {
       try {
         const encryptedDataBuf = base64ToBuffer(data.encryptedData);
