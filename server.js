@@ -86,7 +86,7 @@ app.post('/api/login', async (req, res) => {
   }
 });
 
-// Socket.IO Real-Time Messaging & Key Distribution
+// Socket.IO Real-Time Messaging, Key Distribution & WebRTC Signaling
 io.on('connection', (socket) => {
   socket.on('register_user', async ({ username, publicKey }) => {
     activeSockets[username] = socket.id;
@@ -109,6 +109,7 @@ io.on('connection', (socket) => {
     }
   });
 
+  // Encrypted Text Relay
   socket.on('send_encrypted_message', async (data) => {
     if (mongoose.connection.readyState === 1) {
       const msg = new Message(data);
@@ -118,6 +119,35 @@ io.on('connection', (socket) => {
     const targetSocket = activeSockets[data.recipient];
     if (targetSocket) {
       io.to(targetSocket).emit('receive_encrypted_message', data);
+    }
+  });
+
+  // WebRTC Voice & Video Call Signaling
+  socket.on('call_user', ({ to, from, offer, callType }) => {
+    const targetSocket = activeSockets[to];
+    if (targetSocket) {
+      io.to(targetSocket).emit('incoming_call', { from, offer, callType });
+    }
+  });
+
+  socket.on('answer_call', ({ to, answer }) => {
+    const targetSocket = activeSockets[to];
+    if (targetSocket) {
+      io.to(targetSocket).emit('call_accepted', { answer });
+    }
+  });
+
+  socket.on('ice_candidate', ({ to, candidate }) => {
+    const targetSocket = activeSockets[to];
+    if (targetSocket) {
+      io.to(targetSocket).emit('ice_candidate', { candidate });
+    }
+  });
+
+  socket.on('end_call', ({ to }) => {
+    const targetSocket = activeSockets[to];
+    if (targetSocket) {
+      io.to(targetSocket).emit('call_ended');
     }
   });
 
