@@ -104,6 +104,8 @@
           <video id="local-video" autoplay muted playsinline></video>
           <video id="remote-video" autoplay playsinline></video>
         </div>
+        <!-- Hidden audio element specifically for voice-only calls -->
+        <audio id="remote-audio" autoplay></audio>
         <div class="call-controls">
           <button id="mute-btn" onclick="toggleMute()">🎤 Mute</button>
           <button id="cam-btn" onclick="toggleCamera()">📷 Cam Off</button>
@@ -129,10 +131,11 @@
     let localStream = null;
     let activeCallUser = null;
     let incomingCallData = null;
+    let pendingIceCandidates = [];
     let isMuted = false;
     let isCamOff = false;
 
-    // STUN + Free TURN Relay Servers (Fixes cross-network black screen)
+    // STUN + TURN Servers
     const rtcConfig = {
       iceServers: [
         { urls: 'stun:stun.l.google.com:19302' },
@@ -155,7 +158,6 @@
       ]
     };
 
-    // Switch between Login and Register tabs
     function switchTab(mode) {
       document.getElementById('auth-feedback').innerHTML = '';
       if (mode === 'login') {
@@ -171,7 +173,6 @@
       }
     }
 
-    // Handle User Registration
     async function handleRegister() {
       const username = document.getElementById('reg-username').value.trim();
       const password = document.getElementById('reg-password').value.trim();
@@ -202,7 +203,6 @@
       }
     }
 
-    // Handle User Login & E2EE Key Setup
     async function handleLogin() {
       const username = document.getElementById('login-username').value.trim();
       const password = document.getElementById('login-password').value.trim();
@@ -259,19 +259,47 @@
       };
 
       pc.ontrack = (event) => {
+        const stream = event.streams[0];
         const remoteVideo = document.getElementById('remote-video');
-        if (remoteVideo.srcObject !== event.streams[0]) {
-          remoteVideo.srcObject = event.streams[0];
+        const remoteAudio = document.getElementById('remote-audio');
+
+        if (remoteVideo.srcObject !== stream) {
+          remoteVideo.srcObject = stream;
+          remoteVideo.play().catch(e => console.log('Video play prevented:', e));
+        }
+        if (remoteAudio.srcObject !== stream) {
+          remoteAudio.srcObject = stream;
+          remoteAudio.play().catch(e => console.log('Audio play prevented:', e));
         }
       };
 
-      pc.onconnectionstatechange = () => {
-        if (pc.connectionState === 'disconnected' || pc.connectionState === 'failed') {
-          endCall(false);
+      pc.oniceconnectionstatechange = () => {
+        const statusEl = document.getElementById('call-status-text');
+        if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
+          statusEl.innerText = `Connected with ${activeCallUser}`;
+          statusEl.style.color = '#4caf50';
+        } else if (pc.iceConnectionState === 'checking') {
+          statusEl.innerText = `Connecting media...`;
+          statusEl.style.color = '#ff9800';
+        } else if (pc.iceConnectionState === 'failed') {
+          statusEl.innerText = `Connection failed (check network)`;
+          statusEl.style.color = '#f44336';
         }
       };
 
       return pc;
+    }
+
+    async function flushIceCandidates() {
+      if (!peerConnection || !peerConnection.remoteDescription) return;
+      while (pendingIceCandidates.length > 0) {
+        const candidate = pendingIceCandidates.shift();
+        try {
+          await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
+        } catch (err) {
+          console.error('Error flushing ICE candidate:', err);
+        }
+      }
     }
 
     async function startCall(callType) {
@@ -279,6 +307,7 @@
       if (!recipient) return alert('Please select an online recipient to call.');
 
       try {
+        pendingIceCandidates = [];
         const constraints = { audio: true, video: callType === 'video' };
         localStream = await navigator.mediaDevices.getUserMedia(constraints);
 
@@ -304,7 +333,8 @@
     }
 
     socket.on('incoming_call', ({ from, offer, callType }) => {
-      if (activeCallUser) return; // Busy
+      if (activeCallUser) return;
+      pendingIceCandidates = [];
       incomingCallData = { from, offer, callType };
       document.getElementById('incoming-call-text').innerText = `Incoming ${callType === 'video' ? '📹 Video' : '📞 Voice'} Call from ${from}`;
       document.getElementById('incoming-call-box').style.display = 'block';
@@ -320,12 +350,14 @@
         localStream = await navigator.mediaDevices.getUserMedia(constraints);
 
         activeCallUser = from;
-        setupCallUI(callType, `In ${callType} call with ${from}`);
+        setupCallUI(callType, `Connecting with ${from}...`);
 
         peerConnection = createPeerConnection(from);
         localStream.getTracks().forEach(track => peerConnection.addTrack(track, localStream));
 
         await peerConnection.setRemoteDescription(new RTCSessionDescription(offer));
+        await flushIceCandidates();
+
         const answer = await peerConnection.createAnswer();
         await peerConnection.setLocalDescription(answer);
 
@@ -342,23 +374,28 @@
         socket.emit('end_call', { to: incomingCallData.from });
         incomingCallData = null;
       }
+      pendingIceCandidates = [];
       document.getElementById('incoming-call-box').style.display = 'none';
     }
 
     socket.on('call_accepted', async ({ answer }) => {
       if (peerConnection) {
         await peerConnection.setRemoteDescription(new RTCSessionDescription(answer));
-        document.getElementById('call-status-text').innerText = `Connected with ${activeCallUser}`;
+        await flushIceCandidates();
       }
     });
 
     socket.on('ice_candidate', async ({ candidate }) => {
-      if (peerConnection && candidate) {
+      if (!candidate) return;
+      if (peerConnection && peerConnection.remoteDescription) {
         try {
           await peerConnection.addIceCandidate(new RTCIceCandidate(candidate));
         } catch (err) {
           console.error('Error adding ICE candidate:', err);
         }
+      } else {
+        // Save candidate until remote description is ready
+        pendingIceCandidates.push(candidate);
       }
     });
 
@@ -410,10 +447,12 @@
       }
       document.getElementById('local-video').srcObject = null;
       document.getElementById('remote-video').srcObject = null;
+      document.getElementById('remote-audio').srcObject = null;
       document.getElementById('call-panel').style.display = 'none';
       document.getElementById('incoming-call-box').style.display = 'none';
       activeCallUser = null;
       incomingCallData = null;
+      pendingIceCandidates = [];
       isMuted = false;
       isCamOff = false;
       document.getElementById('mute-btn').innerText = '🎤 Mute';
